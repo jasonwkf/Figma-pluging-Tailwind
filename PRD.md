@@ -200,11 +200,27 @@ consumer composition contract.
 | Primitives | `primitives.json` | `base.css` |
 | Colours / Colors | `colour-token.json` | `colour-token.css` |
 | Font Adjustment | `typography.json` | `typography.css` |
+| Size | No separate view | `size.css` |
 | Breakpoints | No separate view | `breakpoint.css` |
+
+Master v4 Size tokens use the normalized full path with a `--spacing-` prefix,
+collapsing repeated group prefixes: `Button/button-padding-2xs` becomes
+`--spacing-button-padding-2xs`. Size paths containing `-br-` instead use
+`--radius-*`: `Button/button-br-round` becomes `--radius-button-br-round`.
+Size paths ending in `-bs` or containing `-bs-` use `--border-width-*`:
+`Button/button-bs` becomes `--border-width-button-bs` and
+`Container/container-bs-thin` becomes `--border-width-container-bs-thin`.
+Dimensions use px, preserve safe alias references
+and emit non-default modes through `data-size-mode` selectors. Foreign modes
+match by name, then use the target default; foreign non-default values are resolved
+to literals. The generated index imports `size.css` after `typography.css`.
 
 Primitive and semantic declarations use `@theme`. Primitive CSS uses the
 collection default mode; JSON retains other modes. Semantic colours retain mode
-selectors. Typography comes from numeric Font Adjustment variables, with the
+selectors. Primitive typography line-height and letter-spacing declarations also
+provide Tailwind aliases: `--leading-*` references `--line-height-*`, and
+`--tracking-*` references `--letter-spacing-*`. Preserve the original names and units.
+Typography comes from numeric Font Adjustment variables, with the
 existing body, button, display, header, label and subheader mappings and per-style
 overrides. Emit top-level `@utility text-*` blocks referencing matching size,
 line-height, weight and letter-spacing primitives. Preserve typography mode

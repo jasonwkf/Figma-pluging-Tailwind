@@ -15,7 +15,7 @@ const profiles = [
     name: "Master v4", script: "figmatotailwind.mjs", input: "variables/figma-zb.json",
     inputEnv: "FIGMA_VARIABLES_JSON", outputEnv: "FIGMA_OUTPUT_DIR",
     output: "dist/zb/tailwind4", json: "dist/zb/tokens", views: masterViews,
-    files: cssFiles, entry: "./zb/tailwind4", entryFile: "index.css",
+    files: [...cssFiles, "size.css"], entry: "./zb/tailwind4", entryFile: "index.css",
   },
   {
     name: "Master v3", script: "figmatotailwind3.mjs", input: "variables/figma-zb.json",

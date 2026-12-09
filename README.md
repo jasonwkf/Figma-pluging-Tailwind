@@ -103,6 +103,7 @@ dist/
       breakpoint.css
       colour-token.css
       typography.css
+      size.css
     tailwind3/
       tailwind.config.js
   zbschools/

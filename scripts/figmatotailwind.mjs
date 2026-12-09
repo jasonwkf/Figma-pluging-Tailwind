@@ -39,8 +39,8 @@ function cssName(variable) {
     return `--spacing-${stripPrefix(last, "spacing") || "unnamed"}`;
   }
   if (category === "border" || category === "radius" || category === "border-radius") {
-    if (last.startsWith("border-radius-")) return `--border-radius-${last.slice("border-radius-".length)}`;
-    return `--border-${stripPrefix(last, "border") || "unnamed"}`;
+    if (last.startsWith("border-radius-")) return `--radius-${last.slice("border-radius-".length)}`;
+    return `--border-width-${stripPrefix(stripPrefix(last, "border"), "width") || "unnamed"}`;
   }
   if (category === "size") return `--size-${stripPrefix(last, "size") || "unnamed"}`;
   if (["font", "font-family", "family"].includes(category)) return `--font-${stripPrefix(last, "font") || "unnamed"}`;
@@ -75,7 +75,12 @@ function makeUniqueName(name, variable, usedNames) {
   if (!usedNames[name]) { usedNames[name] = 1; return name; }
   usedNames[name] += 1;
   const suffix = toTokenPath(variable.key || variable.id).join("-").slice(0, 16) || usedNames[name];
-  return `${name}-${suffix}`;
+  let unique = `${name}-${suffix}`;
+  let index = 2;
+  while (usedNames[unique]) unique = `${name}-${suffix}-${index++}`;
+  usedNames[unique] = 1;
+  console.warn(`NAME_COLLISION: ${variable.id}: ${name} emitted as ${unique}`);
+  return unique;
 }
 
 function round(value, digits = 4) {
@@ -110,8 +115,14 @@ function buildTailwindFiles(bundle) {
   const variablesById = Object.fromEntries(variables.map((variable) => [variable.id, variable]));
   const usedNames = {};
   const cssNames = new Map();
+  const sizeCollectionIds = new Set(collections.filter((collection) => collection.name.trim().toLowerCase() === "size").map((collection) => collection.id));
   for (const variable of [...variables].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
-    cssNames.set(variable.id, makeUniqueName(cssName(variable), variable, usedNames));
+    const sizePath = normalizeCssSegments(toTokenPath(variable.name)).join("-").replace(/^spacing-/, "") || "unnamed";
+    const sizeNamespace = /-bs(?:-|$)/.test(sizePath) ? "border-width" : sizePath.includes("-br-") ? "radius" : "spacing";
+    const name = sizeCollectionIds.has(variable.collectionId)
+      ? `--${sizeNamespace}-${sizePath}`
+      : cssName(variable);
+    cssNames.set(variable.id, makeUniqueName(name, variable, usedNames));
   }
   const header = "/* Generated from variables/figma-zb.json via Figma MCP */\n\n";
   const primitiveCollection = collections.find((collection) => collection.name.toLowerCase() === "primitives");
@@ -122,19 +133,26 @@ function buildTailwindFiles(bundle) {
     variables: primitiveVariables,
     aliases: (bundle.aliases || []).filter((alias) => primitiveVariables.some((variable) => variable.id === alias.fromVariableId))
   };
-  const primitiveUsedNames = {};
   const primitiveNames = new Map(primitiveVariables
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-    .map((variable) => [variable.id, makeUniqueName(cssName(variable), variable, primitiveUsedNames)]));
+    .map((variable) => [variable.id, cssNames.get(variable.id)]));
   const primitiveDeclarations = primitiveVariables
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     .map((variable) => {
       const value = variable.valuesByMode?.[primitiveCollection.defaultModeId];
       const cssValue = valueToTailwindCss(variable, value, variablesById, new Map([...cssNames, ...primitiveNames]));
-      return cssValue ? `  ${primitiveNames.get(variable.id)}: ${cssValue};` : null;
+      if (!cssValue) return null;
+      const name = primitiveNames.get(variable.id);
+      const declarations = [`  ${name}: ${cssValue};`];
+      const utilityName = name.replace(/^--line-height-/, "--leading-").replace(/^--letter-spacing-/, "--tracking-");
+      if (utilityName !== name) {
+        const aliasName = makeUniqueName(utilityName, variable, usedNames);
+        declarations.push(`  ${aliasName}: var(${name});`);
+      }
+      return declarations.join("\n");
     })
     .filter(Boolean);
-  const baseCss = `${header}@theme {\n${primitiveDeclarations.join("\n")}\n}\n`;
+  const baseCss = `${header}@theme {\n  --spacing: 1px;\n${primitiveDeclarations.join("\n")}\n}\n`;
   const colours = buildColourTokenFiles(bundle, cssNames, variablesById, header);
   const typography = buildTypographyFiles(bundle, cssNames, variablesById, header);
 
@@ -143,13 +161,58 @@ function buildTailwindFiles(bundle) {
     "tailwind4/base.css": baseCss,
     ...buildBreakpointFiles(bundle, header),
     ...colours,
-    ...typography
+    ...typography,
+    ...buildSizeFiles(bundle, cssNames, variablesById, header)
   };
   files["tailwind4/index.css"] = header + Object.keys(files)
     .filter((fileName) => fileName.startsWith("tailwind4/") && fileName.endsWith(".css"))
     .map((fileName) => `@import "./${path.posix.relative("tailwind4", fileName)}";\n`)
     .join("");
   return files;
+}
+
+// Size tokens use border-width for *-bs[-*], radius for *-br-*, and spacing otherwise.
+function buildSizeFiles(bundle, cssNames, variablesById, header = "") {
+  const collections = bundle.collections.filter((collection) => collection.name.trim().toLowerCase() === "size");
+  if (collections.length > 1) throw new Error("AMBIGUOUS_CATEGORY: multiple Size collections");
+  const collection = collections[0];
+  const variables = collection ? bundle.variables.filter((variable) => variable.collectionId === collection.id)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : [];
+  const emittedCollections = new Set(bundle.collections.filter((item) => ["primitives", "size"].includes(item.name.trim().toLowerCase())).map((item) => item.id));
+  function value(variable, modeId, seen = new Set()) {
+    const identity = `${variable.id}@${modeId}`;
+    if (seen.has(identity)) throw new Error(`CIRCULAR_ALIAS: ${identity}`);
+    if (variable.resolvedType !== "FLOAT") throw new Error(`UNSUPPORTED_TYPE: Size requires FLOAT: ${variable.id}`);
+    const raw = variable.valuesByMode?.[modeId];
+    if (raw === undefined) throw new Error(`MISSING_MODE_VALUE: ${identity}`);
+    if (!isAlias(raw)) {
+      if (typeof raw !== "number" || !Number.isFinite(raw)) throw new Error(`UNSUPPORTED_TYPE: ${identity}`);
+      return { css: raw === 0 ? "0" : `${round(raw)}px`, number: raw };
+    }
+    const target = variablesById[raw.id];
+    if (!target) throw new Error(`UNRESOLVED_ALIAS: ${identity} -> ${raw.id}`);
+    const targetCollection = bundle.collections.find((item) => item.id === target.collectionId);
+    if (!targetCollection) throw new Error(`MISSING_COLLECTION: ${target.id}`);
+    const sourceCollection = bundle.collections.find((item) => item.id === variable.collectionId);
+    const modeName = sourceCollection.modes.find((mode) => mode.id === modeId)?.name;
+    const targetMode = sourceCollection.id === targetCollection.id ? modeId
+      : targetCollection.modes.find((mode) => toTokenPath(mode.name).join("-") === toTokenPath(modeName).join("-"))?.id || targetCollection.defaultModeId;
+    const resolved = value(target, targetMode, new Set([...seen, identity]));
+    const sameCollection = targetCollection.id === collection.id;
+    const unitSafe = sameCollection || numberToTailwindCss(target, 1) === "1px";
+    const modeSafe = sameCollection || targetMode === targetCollection.defaultModeId;
+    const canReference = emittedCollections.has(target.collectionId) && unitSafe && modeSafe;
+    return { css: canReference ? `var(${cssNames.get(target.id)})` : resolved.number === 0 ? "0" : `${round(resolved.number)}px`, number: resolved.number };
+  }
+  const declarations = (modeId) => variables.map((variable) => `  ${cssNames.get(variable.id)}: ${value(variable, modeId).css};`).join("\n");
+  let css = `${header}@theme {\n${declarations(collection?.defaultModeId)}\n}\n`;
+  for (const mode of collection?.modes || []) {
+    if (mode.id === collection.defaultModeId) continue;
+    const collectionName = collection.normalizedName || toTokenPath(collection.name).join("-");
+    const modeName = mode.normalizedName || toTokenPath(mode.name).join("-");
+    css += `\n[data-${collectionName}-mode="${modeName}"] {\n${declarations(mode.id)}\n}\n`;
+  }
+  return { "tailwind4/size.css": css };
 }
 
 function buildBreakpointFiles(bundle, header = "") {
