@@ -49,7 +49,7 @@ test("School output preserves all collections and modes, imports every styleshee
   assert.deepEqual(source.variables.find(v => v.id === "width").valuesByMode, { m4: 390, desktop: 1024 });
 });
 
-test("all non-opacity Size tokens use spacing names and aliases follow renamed targets", () => {
+test("Size radius and border width tokens use their namespaces and aliases follow renamed targets", () => {
   const b = fixture();
   add(b, 0, "radius", "Border/border-radius-md", "FLOAT", 8);
   add(b, 3, "rounded", "Button/button-br-rounded", "FLOAT", ref("radius"));
@@ -57,6 +57,7 @@ test("all non-opacity Size tokens use spacing names and aliases follow renamed t
   add(b, 3, "padding", "Button/button-padding-3xs", "FLOAT", 3);
   add(b, 3, "gap", "Container/container-gap-md", "FLOAT", 16);
   add(b, 3, "bw", "Container/container-bw-sm", "FLOAT", 1);
+  add(b, 3, "bw-alias", "Button/button-bw-sm", "FLOAT", ref("bw"));
   add(b, 3, "icon", "Icon/icon-md", "FLOAT", 20);
   add(b, 3, "elevation", "Button/button-elevation-md", "FLOAT", 6);
   add(b, 3, "overlay", "Overlay/overlay-width", "FLOAT", 80);
@@ -68,11 +69,14 @@ test("all non-opacity Size tokens use spacing names and aliases follow renamed t
   for (const v of b.variables.filter(v => v.collectionId === "c3")) v.valuesByMode.large = v.valuesByMode.m3;
   b.variables.find(v => v.id === "icon").valuesByMode.large = 24;
   const css = buildSchoolFiles(complete(b))["tailwind4/size.css"];
-  assert.match(css, /--spacing-button-br-rounded: var\(--border-radius-md\);/);
-  assert.match(css, /--spacing-container-br-md: var\(--spacing-button-br-rounded\);/);
+  assert.match(css, /--radius-button-br-rounded: var\(--radius-md\);/);
+  assert.match(css, /--radius-container-br-md: var\(--radius-button-br-rounded\);/);
   assert.match(css, /--spacing-button-padding-3xs: 3px;/);
   assert.match(css, /--spacing-container-gap-md: 16px;/);
-  assert.match(css, /--spacing-container-bw-sm: 1px;/);
+  assert.match(css, /--border-width-container-bw-sm: 1px;/);
+  assert.match(css, /--border-width-button-bw-sm: var\(--border-width-container-bw-sm\);/);
+  assert.equal([...css.matchAll(/--border-width-container-bw-sm: 1px;/g)].length, 2);
+  assert.doesNotMatch(css, /--spacing-container-bw-sm|--spacing-button-bw-sm/);
   assert.match(css, /--spacing-icon-md: 20px;/);
   assert.match(css, /--spacing-button-elevation-md: 6px;/);
   assert.match(css, /--spacing-overlay-width: 80px;/);
@@ -82,11 +86,49 @@ test("all non-opacity Size tokens use spacing names and aliases follow renamed t
   assert.match(css, /--opacity-none: 0;/);
   assert.match(css, /data-size-mode="large"/);
   assert.match(css, /--spacing-icon-md: 24px;/);
-  for (const match of css.matchAll(/^  (--[\w-]+):/gm)) assert.match(match[1], /^--(?:spacing|opacity)-/);
+  for (const match of css.matchAll(/^  (--[\w-]+):/gm)) assert.match(match[1], /^--(?:spacing|opacity|radius|border-width)-/);
+  assert.doesNotMatch(css, /--spacing-button-br-rounded|--spacing-container-br-md/);
   const subset = JSON.parse(buildSchoolFiles(b)["tokens/size.json"]);
   assert.deepEqual(subset.variables.find(v => v.id === "container").valuesByMode.m3, ref("rounded"));
   assert.equal(subset.variables.find(v => v.id === "icon").name, "Icon/icon-md");
   assert.doesNotMatch(css, /--token-|--button-br-rounded|--container-br-md|--button-padding-3xs:/);
+});
+
+test("School primitives map radius and border width names across modes and aliases", () => {
+  const b = fixture();
+  b.collections[0].modes.push({ id: "dark", name: "Dark" });
+  add(b, 0, "radius", "Border/border-radius-md", "FLOAT", 8, { dark: 12 });
+  add(b, 0, "border", "Border/border-thin", "FLOAT", 1, { dark: 2 });
+  add(b, 0, "alias", "Border/border-thick", "FLOAT", ref("border"), { dark: ref("border") });
+  add(b, 0, "size", "Size/size-4", "FLOAT", 4, { dark: 4 });
+  const files = buildSchoolFiles(complete(b));
+  const css = files["tailwind4/base.css"];
+  assert.match(css, /--radius-md: 8px;/);
+  assert.match(css, /--radius-md: 12px;/);
+  assert.match(css, /--border-width-thin: 1px;/);
+  assert.match(css, /--border-width-thin: 2px;/);
+  assert.match(css, /--border-width-thick: var\(--border-width-thin\);/);
+  assert.match(css, /--size-4: 4px;/);
+  assert.doesNotMatch(css, /--border-radius-|--border-thin:/);
+  const primitives = JSON.parse(files["tokens/primitives.json"]).variables;
+  for (const variable of b.variables) assert.deepEqual(primitives.find(v => v.id === variable.id), variable);
+});
+
+test("School typography primitives expose leading and tracking aliases across modes", () => {
+  const b = fixture();
+  b.collections[0].modes.push({ id: "dark", name: "Dark" });
+  add(b, 0, "height", "Typography/Line Height/line-height-sm", "FLOAT", 150, { dark: 180 });
+  add(b, 0, "spacing", "Typography/Letter Spacing/letter-spacing-0", "FLOAT", 0, { dark: 2 });
+  const files = buildSchoolFiles(complete(b));
+  const css = files["tailwind4/base.css"];
+  assert.match(css, /--line-height-sm: 150%;/);
+  assert.match(css, /--line-height-sm: 180%;/);
+  assert.match(css, /--letter-spacing-0: 0;/);
+  assert.match(css, /--letter-spacing-0: 2px;/);
+  assert.equal([...css.matchAll(/--leading-sm: var\(--line-height-sm\);/g)].length, 2);
+  assert.equal([...css.matchAll(/--tracking-0: var\(--letter-spacing-0\);/g)].length, 2);
+  const primitives = JSON.parse(files["tokens/primitives.json"]).variables;
+  for (const variable of b.variables) assert.deepEqual(primitives.find(v => v.id === variable.id), variable);
 });
 
 test("aliases, transparent nested colours, units, repeated names and escaping produce valid declarations", () => {

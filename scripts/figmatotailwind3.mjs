@@ -42,7 +42,12 @@ function aliasId(value) {
   return value?.type === "VARIABLE_ALIAS" ? value.id : value?.kind === "alias" ? value.aliasTo?.id : null;
 }
 
+class CodeReference {
+  constructor(expression) { this.expression = expression; }
+}
+
 function toJsLiteral(value, depth = 0) {
+  if (value instanceof CodeReference) return value.expression;
   const indent = "  ".repeat(depth);
   const childIndent = `${indent}  `;
   if (typeof value === "function") return value.toString();
@@ -129,6 +134,7 @@ function buildTypographyFontSizes(bundle, { onWarning = () => {} } = {}) {
     body2: ["line-height-sm", "font-weight-regular", "letter-spacing-none"],
     button2: ["line-height-sm", "font-weight-regular", "letter-spacing-md"],
     button3: ["line-height-sm", "font-weight-medium", "letter-spacing-none"],
+    button4: ["line-height-sm", "font-weight-medium", "letter-spacing-md"],
     header3: ["line-height-sm", "font-weight-regular", "letter-spacing-none"],
     label1: ["line-height-sm", "font-weight-medium", "letter-spacing-md"],
     label3: ["line-height-sm", "font-weight-medium", "letter-spacing-none"],
@@ -138,6 +144,7 @@ function buildTypographyFontSizes(bundle, { onWarning = () => {} } = {}) {
     label9: ["line-height-sm", "font-weight-medium", "letter-spacing-none"],
     subheader1: ["line-height-sm", "font-weight-light", "letter-spacing-none"],
     subheader2: ["line-height-md", "font-weight-medium", "letter-spacing-sm"],
+    subheader3: ["line-height-sm", "font-weight-medium", "letter-spacing-sm"],
   };
   function resolve(variable, modeId, seen = new Set()) {
     const state = `${variable.id}@${modeId}`;
@@ -208,7 +215,80 @@ function buildTypographyFontSizes(bundle, { onWarning = () => {} } = {}) {
   return result;
 }
 
-/** Compile colours, families, breakpoints and composite typography for Tailwind v3. */
+/** Compile named dimensions and route semantic Size aliases to their theme sections. */
+function buildDimensions(bundle, { onWarning = () => {} } = {}) {
+  const collections = new Map(bundle.collections.map(c => [c.id, c]));
+  const byId = new Map(bundle.variables.map(v => [v.id, v]));
+  const selectedMode = c => c.modes.find(m => kebab(m.name) === "light")?.id || c.defaultModeId;
+  const spacing = Object.create(null), size = Object.create(null), border = Object.create(null);
+  const collectionSize = Object.create(null), borderRadius = Object.create(null), borderWidth = Object.create(null);
+  const primitiveEntries = new Map();
+  const warn = (code, variable, modeId) => onWarning({ code, message: `${code}: ${variable.name}`, variableId: variable.id, collectionId: variable.collectionId, modeId });
+  function resolve(variable, modeId, seen = new Set()) {
+    const state = `${variable.id}@${modeId}`;
+    if (seen.has(state)) { warn("CIRCULAR_ALIAS", variable, modeId); return null; }
+    if (variable.resolvedType !== "FLOAT") { warn("UNSUPPORTED_TYPE", variable, modeId); return null; }
+    const raw = variable.valuesByMode?.[modeId];
+    if (raw === undefined) { warn("MISSING_MODE_VALUE", variable, modeId); return null; }
+    const id = aliasId(raw);
+    if (id) {
+      const target = byId.get(id), tc = target && collections.get(target.collectionId);
+      if (!target || !tc) { warn("UNRESOLVED_ALIAS", variable, modeId); return null; }
+      const sc = collections.get(variable.collectionId), mode = sc.modes.find(m => m.id === modeId);
+      const tm = tc.id === sc.id ? modeId : tc.modes.find(m => kebab(m.name) === kebab(mode?.name || ""))?.id || selectedMode(tc);
+      const resolved = resolve(target, tm, new Set([...seen, state]));
+      return resolved && { ...resolved, target: resolved.target || target };
+    }
+    const value = raw?.kind === "number" ? raw.value : raw;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) { warn("UNSUPPORTED_TYPE", variable, modeId); return null; }
+    return { value: `${value}px`, target: variable };
+  }
+  function put(object, base, value, variable) {
+    let key = base;
+    if (Object.hasOwn(object, key)) {
+      const suffix = kebab(variable.key || variable.id) || "duplicate";
+      key = `${base}-${suffix}`;
+      let n = 2;
+      while (Object.hasOwn(object, key)) key = `${base}-${suffix}-${n++}`;
+      warn("NAME_COLLISION", variable);
+    }
+    object[key] = value;
+    return key;
+  }
+  const variables = [...bundle.variables].sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id));
+  const values = new Map();
+  for (const variable of variables) {
+    const c = collections.get(variable.collectionId);
+    if (!c) continue;
+    const category = kebab(String(variable.name).split("/")[0]);
+    if (!(kebab(c.name) === "size" || (kebab(c.name) === "primitives" && ["spacing", "size", "border"].includes(category)))) continue;
+    for (const mode of c.modes) {
+      const result = resolve(variable, mode.id);
+      if (mode.id === selectedMode(c) && result) values.set(variable.id, result);
+    }
+  }
+  for (const variable of variables) {
+    const c = collections.get(variable.collectionId), resolved = values.get(variable.id);
+    if (!resolved || kebab(c.name) !== "primitives") continue;
+    const category = kebab(String(variable.name).split("/")[0]);
+    const object = { spacing, size, border }[category];
+    const name = tokenParts(variable.name).join("-");
+    const key = put(object, category === "border" ? name.replace(/^border-/, "") : name, resolved.value, variable);
+    primitiveEntries.set(variable.id, { value: resolved.value, expression: `${category}[${JSON.stringify(key)}]`, radius: /^border-radius(?:-|$)/.test(name), category, key });
+    if (category === "border") (name.startsWith("border-radius-") ? borderRadius : borderWidth)[key] = new CodeReference(`border[${JSON.stringify(key)}]`);
+  }
+  for (const variable of variables) {
+    const c = collections.get(variable.collectionId), resolved = values.get(variable.id);
+    if (!resolved || kebab(c.name) !== "size") continue;
+    const entry = primitiveEntries.get(resolved.target.id);
+    const destination = entry?.category === "border" ? (entry.radius ? borderRadius : borderWidth) : collectionSize;
+    const value = entry?.value === resolved.value ? new CodeReference(entry.expression) : resolved.value;
+    put(destination, kebab(String(variable.name).split("/").at(-1)), value, variable);
+  }
+  return { spacing, size, border, collectionSize, borderRadius, borderWidth };
+}
+
+/** Compile colours, families, dimensions, breakpoints and typography for Tailwind v3. */
 function buildTailwind3Files(bundle, { onWarning = () => {} } = {}) {
   if (!Array.isArray(bundle.collections) || !Array.isArray(bundle.variables)) {
     throw new Error("Token bundle must contain collections and variables arrays");
@@ -239,7 +319,7 @@ function buildTailwind3Files(bundle, { onWarning = () => {} } = {}) {
     used.add(name);
   }
   const defaultMode = c => c.modes.find(m => kebab(m.name) === "light")?.id || c.defaultModeId;
-  function cssValue(variable, modeId, stack = new Set()) {
+  function cssValue(variable, modeId, stack = new Set(), literal = false) {
     const key = `${variable.id}:${modeId}`;
     if (stack.has(key)) { warn("CIRCULAR_ALIAS", "Circular alias skipped", variable, modeId); return null; }
     const value = variable.valuesByMode?.[modeId];
@@ -260,23 +340,41 @@ function buildTailwind3Files(bundle, { onWarning = () => {} } = {}) {
       const targetMode = collection.id === variable.collectionId ? modeId
         : collection.modes.find(m => kebab(m.name) === kebab(sourceMode?.name || ""))?.id || defaultMode(collection);
       const next = new Set(stack); next.add(key);
-      return cssValue(target, targetMode, next) === null ? null : `var(${names.get(targetId)})`;
+      const resolved = cssValue(target, targetMode, next, literal);
+      return resolved === null ? null : literal ? resolved : `var(${names.get(targetId)})`;
     }
     const css = literalCss(variable, value);
     if (css === null) warn("UNSUPPORTED_TYPE", "Unsupported colour or family value", variable, modeId);
+    if (literal && variable.resolvedType === "STRING" && css !== null) return value?.kind === "string" ? value.value : value;
     return css;
   }
   const colors = Object.create(null);
   const backgrounds = Object.create(null);
   const families = [];
+  const configColorKey = variable => {
+    const key = names.get(variable.id).slice("--color-".length);
+    const collectionName = kebab(collections.get(variable.collectionId)?.name || "");
+    if (collectionName === "language") return key.replace(/^foundation-/, "");
+    if (["colours", "colors"].includes(collectionName) && kebab(String(variable.name).split("/")[0]) === "text") {
+      return key.replace(/^text-/, "");
+    }
+    return key;
+  };
   for (const variable of variables) {
     const c = collections.get(variable.collectionId);
     if (!c) { warn("MISSING_COLLECTION", "Collection not found", variable); continue; }
     if (cssValue(variable, defaultMode(c)) === null) continue;
     const name = names.get(variable.id);
     const reference = `var(${name})`;
-    if (variable.resolvedType === "STRING") { families.push(reference); continue; }
-    const key = name.slice("--color-".length);
+    if (variable.resolvedType === "STRING") {
+      const parts = String(variable.name).split("/").map(kebab);
+      if (kebab(c.name) === "primitives" && parts[0] === "typography" && parts[1] === "family") {
+        const value = cssValue(variable, defaultMode(c), new Set(), true);
+        if (value !== null) families.push(value);
+      }
+      continue;
+    }
+    const key = configColorKey(variable);
     if (/^background(?:-|$)/.test(key)) {
       backgrounds[key.replace(/^background-?/, "") || "DEFAULT"] = reference;
     } else {
@@ -288,21 +386,74 @@ function buildTailwind3Files(bundle, { onWarning = () => {} } = {}) {
         const shade = key.slice(split + 1);
         if (!colors[group]) colors[group] = Object.create(null);
         if (typeof colors[group] === "string") colors[group] = { DEFAULT: colors[group] };
-        colors[group][shade] = reference;
+        const literalPalette = kebab(c.name) === "primitives" && ["blue", "crimson", "grey", "pink", "red", "yellow"].includes(group);
+        let color = literalPalette ? cssValue(variable, defaultMode(c), new Set(), true) : reference;
+        // Preserve source opacity as an rgba literal for translucent primitive colors.
+        if (literalPalette && color?.startsWith("rgb(")) {
+          const [, r, g, b, alpha] = color.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/);
+          color = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+        colors[group][shade] = color;
       } else {
         if (colors[key] && typeof colors[key] === "object") colors[key].DEFAULT = reference;
         else colors[key] = reference;
       }
     }
   }
+  const palettes = Object.create(null);
+  const primitiveEntries = new Map();
+  for (const variable of variables) {
+    const collection = collections.get(variable.collectionId);
+    if (kebab(collection?.name || "") !== "primitives" || variable.resolvedType !== "COLOR") continue;
+    const key = names.get(variable.id).slice("--color-".length);
+    const split = key.indexOf("-");
+    const group = key.slice(0, split), shade = key.slice(split + 1);
+    if (!["blue", "crimson", "grey", "pink", "red", "yellow"].includes(group) || !colors[group]?.[shade]) continue;
+    palettes[group] = colors[group];
+    const accessor = /^(0|[1-9]\d*)$/.test(shade) ? shade : JSON.stringify(shade);
+    primitiveEntries.set(variable.id, { variable, value: cssValue(variable, defaultMode(collection), new Set(), true), expression: `colors.${group}[${accessor}]` });
+  }
+  for (const variable of variables) {
+    const collection = collections.get(variable.collectionId);
+    if (!["colours", "colors", "language"].includes(kebab(collection?.name || "")) || variable.resolvedType !== "COLOR") continue;
+    const key = configColorKey(variable);
+    const background = /^background(?:-|$)/.test(key);
+    const literal = cssValue(variable, defaultMode(collection), new Set(), true);
+    if (literal === null) continue;
+    // Prefer the actual alias target; match literal tokens by value only as a fallback.
+    let target = variable;
+    const seen = new Set();
+    while (!primitiveEntries.has(target.id) && !seen.has(target.id)) {
+      seen.add(target.id);
+      const c = collections.get(target.collectionId);
+      const id = aliasId(target.valuesByMode?.[defaultMode(c)]);
+      if (!id || !byId.has(id)) break;
+      target = byId.get(id);
+    }
+    const aliased = primitiveEntries.get(target.id);
+    const entry = aliased?.value === literal ? aliased : [...primitiveEntries.values()].find(entry => entry.value === literal);
+    const value = entry ? new CodeReference(entry.expression)
+      : literal.replace(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/, "rgba($1, $2, $3, $4)");
+    if (background) backgrounds[key.replace(/^background-?/, "") || "DEFAULT"] = value;
+    else colors[key] = value;
+  }
+  for (const group of Object.keys(palettes)) delete colors[group];
+  const { spacing, size, border, collectionSize, borderRadius, borderWidth } = buildDimensions(bundle, { onWarning });
   const config = {
     content: ["./src/**/*.{astro,html,js,jsx,ts,tsx,vue}"],
     darkMode: "class",
     theme: {
-      fontFamily: { sans: [...new Set(families), "Arial", "sans-serif"] },
-      colors,
+      fontFamily: { sans: [...new Set(families.filter(f => !["Arial", "sans-serif"].includes(f))), "Arial", "sans-serif"] },
       // Extend backgroundColor so palette and semantic colours remain usable for bg-*.
-      extend: { backgroundColor: backgrounds, screens: buildBreakpointScreens(bundle), fontSize: buildTypographyFontSizes(bundle, { onWarning }) }
+      extend: {
+        colors,
+        backgroundColor: backgrounds,
+        screens: buildBreakpointScreens(bundle),
+        spacing: new CodeReference("{ ...spacing, ...size, ...collectionSize }"),
+        borderRadius,
+        borderWidth,
+        fontSize: buildTypographyFontSizes(bundle, { onWarning })
+      }
     },
     plugins: [function ({ addVariant }) { addVariant('no-hover', '@media (hover: none)'); }]
   };
@@ -312,7 +463,7 @@ function buildTailwind3Files(bundle, { onWarning = () => {} } = {}) {
     if (collection) for (const mode of collection.modes) cssValue(variable, mode.id);
   }
   return {
-    "tailwind.config.js": `// Generated on ${new Date().toISOString()}\nexport default ${toJsLiteral(config)};\n`
+    "tailwind.config.js": `// Generated on ${new Date().toISOString()}\nconst colors = ${toJsLiteral(palettes)};\n\nconst spacing = ${toJsLiteral(spacing)};\n\nconst size = ${toJsLiteral(size)};\n\nconst border = ${toJsLiteral(border)};\n\nconst collectionSize = ${toJsLiteral(collectionSize)};\n\nexport default ${toJsLiteral(config)};\n`
   };
 }
 
@@ -335,4 +486,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main().catch(error => { console.error(`Tailwind v3 export failed: ${error.message}`); process.exitCode = 1; });
 }
 
-export { buildTailwind3Files, buildTypographyFontSizes };
+export { buildTailwind3Files, buildTypographyFontSizes, buildDimensions };

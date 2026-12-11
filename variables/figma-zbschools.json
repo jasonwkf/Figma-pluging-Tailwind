@@ -5,7 +5,7 @@
     "fileKey": "MEN3cpvdA1YxUi29dHnHsc",
     "fileName": "Document",
     "complete": true,
-    "exportedAt": "2026-11-12T07:21:12.938Z",
+    "exportedAt": "2026-12-11T07:16:01.443Z",
     "retrieval": {
       "collectionCount": 5,
       "variableCount": 230,
@@ -20,9 +20,9 @@
       "variableBatchCount": 7,
       "maxBatchSize": 35,
       "aliasCount": 137,
-      "verifiedAt": "2026-11-12T07:22:17.931Z",
-      "verification": "Independent live MCP collection/mode/membership, variable metadata/raw-value and specimen fingerprints; School validator checks all modes, nested aliases, types, cycles, collisions and typography coverage",
-      "sessionId": "639dfafa-5636-45d4-ab6f-d039c8405ce0",
+      "verifiedAt": "2026-12-11T07:17:46.981Z",
+      "verification": "Independent live MCP reread matched every collection/mode/membership, all variable metadata and raw mode values, full local variable ID inventory and every typography text snapshot; School validator checks all modes, nested aliases, types, cycles, collisions and typography coverage",
+      "sessionId": "652545d3-0dd5-40b8-9990-a0592d039f19",
       "specimenDependencies": [
         {
           "id": "VariableID:26d635565e5e3c79de14be88448fc8692573a77d/15494:72",
@@ -110,8 +110,8 @@
         "VariableID:1:658",
         "VariableID:1:659",
         "VariableID:1:660",
-        "VariableID:1138:41751",
         "VariableID:1:661",
+        "VariableID:1138:41751",
         "VariableID:266:65736",
         "VariableID:1072:38556",
         "VariableID:1072:38555",
@@ -234,8 +234,8 @@
         "VariableID:71:13227",
         "VariableID:150:87582",
         "VariableID:150:87583",
-        "VariableID:150:87584",
         "VariableID:24:67199",
+        "VariableID:150:87584",
         "VariableID:24:67194",
         "VariableID:24:67187",
         "VariableID:12:2356",
@@ -6129,12 +6129,6 @@
       {
         "fileKey": "MEN3cpvdA1YxUi29dHnHsc",
         "code": "TYPOGRAPHY_ANNOTATION_MISMATCH",
-        "nodeId": "I1:26760;1001:2691",
-        "message": "header-2: applied specimen properties take precedence over its descriptive label."
-      },
-      {
-        "fileKey": "MEN3cpvdA1YxUi29dHnHsc",
-        "code": "TYPOGRAPHY_ANNOTATION_MISMATCH",
         "nodeId": "I1:26776;1001:2691",
         "message": "label-1: applied specimen properties take precedence over its descriptive label."
       },
@@ -6171,11 +6165,11 @@
       "fileKey": "MEN3cpvdA1YxUi29dHnHsc",
       "tool": "figma-mcp",
       "nodeId": "1:26752",
-      "exportedAt": "2026-11-12T07:21:44.802Z",
+      "exportedAt": "2026-12-11T07:17:46.981Z",
       "retrieval": {
         "specimenCount": 17,
-        "verifiedAt": "2026-11-12T07:22:17.931Z",
-        "coverage": "All DS Swatch instances under 1:26752, each with Sample, token and label text nodes",
+        "verifiedAt": "2026-12-11T07:17:46.981Z",
+        "coverage": "All 17 Sample texts under 1:26752, each paired with token and label text nodes; all 54 descendant text snapshots independently reread",
         "specimenNodeIds": [
           "I1:26757;1001:2691",
           "I1:26759;1001:2691",
@@ -6367,7 +6361,7 @@
             }
           ]
         },
-        "annotation": "font-size-32\nfont-weight-regular\nline-height-sm\nletter-spacing-0"
+        "annotation": "font-size-32\nfont-weight-medium\nline-height-sm\nletter-spacing-0"
       },
       {
         "name": "header-3",

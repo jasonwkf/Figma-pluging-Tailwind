@@ -171,8 +171,29 @@ composition contract.
 
 Master v4 emits primitive and semantic `@theme` declarations and typography
 `@utility text-*` blocks. School uses `@theme static` and its own typography
-specimens. School Size tokens use `--spacing-*` except opacity, which retains
-`--opacity-*`. Raw Figma names and aliases remain in JSON.
+specimens. School Size tokens containing `-br-` use `--radius-*`; those containing
+`-bw-` use `--border-width-*`. Other Size tokens use `--spacing-*`, except opacity,
+which retains `--opacity-*`. Raw Figma names and aliases remain in JSON.
+
+School Primitives map `border-radius-*` to `--radius-*` and other `border-*` names
+to `--border-width-*`. Typography primitives retain `--line-height-*` and
+`--letter-spacing-*`, with additional `--leading-*` and `--tracking-*` aliases.
+
+With the School styles imported into a Tailwind v4 application, use these classes
+when the corresponding tokens exist:
+
+| Theme variable | Tailwind class | Effect |
+| --- | --- | --- |
+| `--radius-container-br-lg` | `rounded-container-br-lg` | All corner radii |
+| `--radius-container-br-lg` | `rounded-t-container-br-lg` | Top corner radii |
+| `--border-width-container-bw-lg` | `border-container-bw-lg` | All border widths |
+| `--border-width-container-bw-lg` | `border-b-container-bw-lg` | Bottom border width |
+| `--leading-sm` | `leading-sm` | Line height |
+| `--tracking-0` | `tracking-0` | Letter spacing |
+
+The `width` segment belongs to the variable namespace; it is omitted from the
+border utility class. See [Tailwind theme variables](https://tailwindcss.com/docs/theme)
+and [border-width utilities](https://tailwindcss.com/docs/border-width).
 
 Master v3 generates an **ES module configuration** with `export default`,
 `darkMode: "class"`, font families, primitive/semantic colours, background

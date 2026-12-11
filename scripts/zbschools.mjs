@@ -31,7 +31,13 @@ function tokenName(variable, collection) {
   if (slug(collection.name) === "font-size") return "--text-" + name.replace(/-(?=\d)/g, "");
   if (slug(collection.name) === "size") {
     if (/(^|-)opacity(-|$)/.test(name)) return "--" + name;
+    if (name.includes("-br-")) return "--radius-" + name;
+    if (name.includes("-bw-")) return "--border-width-" + name;
     return "--spacing-" + name.replace(/^spacing-/, "");
+  }
+  if (slug(collection.name) === "primitives") {
+    if (name.startsWith("border-radius-")) return "--radius-" + name.slice("border-radius-".length);
+    if (name.startsWith("border-")) return "--border-width-" + name.slice("border-".length);
   }
   const prefixes = [
     [/^typography-family-/, "family-"], [/^typography-weight-/, ""],
@@ -301,7 +307,15 @@ export function buildSchoolFiles(bundle) {
       const known = new Map([[390, "xs"], [768, "md"], [1024, "lg"], [1200, "xl"]]);
       css = `@theme static {\n${[...widths].sort((a,b) => a-b).map(w => `  --breakpoint-${known.get(w) || `width-${slug(w)}`}: ${round(w)}px;`).join("\n")}\n}\n`;
     } else {
-      const declarations = modeId => variables.map(v => `  ${ctx.names.get(v.id)}: ${ctx.css(v, collection, modeId)};`).join("\n");
+      const declarations = modeId => variables.flatMap(v => {
+        const name = ctx.names.get(v.id);
+        const declarations = [`  ${name}: ${ctx.css(v, collection, modeId)};`];
+        if (category === "Primitives") {
+          if (name.startsWith("--line-height-")) declarations.push(`  ${name.replace("--line-height-", "--leading-")}: var(${name});`);
+          if (name.startsWith("--letter-spacing-")) declarations.push(`  ${name.replace("--letter-spacing-", "--tracking-")}: var(${name});`);
+        }
+        return declarations;
+      }).join("\n");
       css = `@theme static {\n${declarations(collection.defaultModeId)}\n}\n`;
       for (const mode of collection.modes.filter(m => m.id !== collection.defaultModeId)) css += `\n[data-${slug(collection.name)}-mode="${slug(mode.name)}"] {\n${declarations(mode.id)}\n}\n`;
       if (category === "Font Size") {

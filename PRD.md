@@ -277,10 +277,27 @@ Mapped collections use `@theme static` and non-default mode selectors of the for
 then target defaults. References requiring a foreign non-default mode or a change
 of numeric unit resolve to values in the receiving context.
 
-Every non-opacity Size token uses `--spacing-*`, including radii, elevation,
-border widths, icons, illustrations, indicators and overlay dimensions. Preserve
-the normalized path: `--spacing-button-br-rounded`, `--spacing-icon-md`,
-`--spacing-container-bw-sm`. Opacity retains `--opacity-*` and percentage values.
+School Primitives map normalized `border-radius-*` names to `--radius-*` and
+other `border-*` names to `--border-width-*`. CSS aliases reference the renamed
+targets; JSON retains original Figma names and aliases.
+Typography primitives also expose `--leading-*` as references to `--line-height-*`
+and `--tracking-*` as references to `--letter-spacing-*`, including mode overrides.
+
+Size tokens whose normalized names contain `-br-` use `--radius-*`, preserving
+the full path, for example `--radius-button-br-rounded`. Aliases reference the
+renamed targets. Size names containing `-bw-` use `--border-width-*`, for example
+`--border-width-container-bw-sm`, with aliases referencing the renamed targets.
+Tailwind v4 consumes `--radius-container-br-lg` through
+`rounded-container-br-lg` (all corners) or `rounded-t-container-br-lg` (top corners).
+It consumes `--border-width-container-bw-lg` through `border-container-bw-lg`
+(all sides) or `border-b-container-bw-lg` (bottom). Do not include an extra `width-`
+segment in these border utility names. Typography aliases support `leading-*`
+and `tracking-*` utilities. These classes require the corresponding theme tokens
+and Tailwind v4 compilation in the consuming application.
+Other non-opacity Size tokens use `--spacing-*`, including elevation,
+icons, illustrations, indicators and overlay dimensions. Preserve
+the normalized path, for example `--spacing-icon-md`.
+Opacity retains `--opacity-*` and percentage values.
 JSON preserves Figma names and aliases. Nested colour/opacity aliases resolve to
 RGBA per mode; runtime opacity changes alone do not recompute composed colours.
 
